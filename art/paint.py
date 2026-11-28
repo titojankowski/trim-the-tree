@@ -124,29 +124,38 @@ def light_spots(seed=11):
     return pts
 
 
+ORN_ROWS = [84, 118, 152, 186, 220, 254]   # canvas y of the 6 ornament rows
+
+
 def ornament_spots(seed=5):
-    """Ornament positions: spread over the tree, on lines away from the light rows where possible."""
+    """(x, y, row) in Atari pixels; y is the top line of the 7-line ornament. Rows are straight,
+    so each row has its own 7 colour lines and can hold a different kind of ornament."""
     rng = random.Random(seed)
     spots = []
-    rows = [84, 118, 152, 186, 220, 254]
-    for i, r in enumerate(rows):
-        h = tree_half(r) * 0.82
+    for i, r in enumerate(ORN_ROWS):
+        h = tree_half(r + 6) * 0.82
         k = 2 + i  # more ornaments lower down, where the tree is wider
         for j in range(k):
             f = (j + 0.5 + (0.5 if i % 2 else 0)) / (k + (0.5 if i % 2 else 0))
             x = TREE_CX - h + 2 * h * f + rng.uniform(-6, 6)
-            spots.append((int(x / SX), int((r + rng.uniform(-5, 5)) / SY), i))
+            spots.append((int(x / SX), int(r / SY) - 2, i))
     return spots
 
 
-ORNAMENT = [".XX.",   # 4 x 7 bauble (Atari pixels are wide); the colour table shades it per line
-            "XXXX",
-            "XXXX",
-            "XXXX",
-            "XXXX",
-            "XXXX",
-            ".XX."]
-CAP = "..xx.."
+# Ornament kinds: 5 x 7 pixel shapes. Colours come from the colour table of the row's 7 lines.
+SHAPES = {
+    "bauble": [".XX..", "XXXX.", "XXXX.", "XXXX.", "XXXX.", "XXXX.", ".XX.."],
+    "cane":   [".XXX.", "XX.XX", "XX...", "XX...", "XX...", "XX...", "XX..."],
+    "bell":   ["..X..", ".XXX.", ".XXX.", ".XXX.", "XXXXX", "XXXXX", "..X.."],
+    "flake":  ["..X..", "X.X.X", ".XXX.", "XXXXX", ".XXX.", "X.X.X", "..X.."],
+    "cookie": [".XXX.", ".XXX.", "XXXXX", ".XXX.", ".XXX.", ".X.X.", "XX.XX"],
+}
+SHAPE_ORDER = ["bauble", "cane", "bell", "flake", "cookie"]
+
+# Presents on the floor (Atari pixels): x, top line, width, height. Colour role 3 on floor lines.
+PRESENTS = [(94, 150, 16, 20), (52, 156, 14, 14), (110, 160, 12, 10)]
+MOCHI_BOX = (124, 140)   # sprite position (x, top line) of the box for Mochi
+
 
 STAR = ["....X....",
         "....X....",

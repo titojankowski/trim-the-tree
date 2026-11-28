@@ -1,8 +1,9 @@
 # Trim the Tree
 
 An interactive Christmas cartoon for the **Atari 8-bit** (800XL, 130XE or any 64K XL/XE).
-It is Christmas Eve. Decorate the tree before midnight: pick the lights and the ornaments,
-save the ornament box from Mochi the cat, and put the star on top. Your choices change the tree you get.
+It is Christmas Eve. Decorate the tree before midnight: pick the lights, save the ornament box from
+Mochi the cat, choose the ornaments row by row, put the star on top, and wrap the presents (maybe one
+for Mochi too). Your choices change the tree you get.
 
 ## Play
 
@@ -14,8 +15,9 @@ Use joystick 1:
 | Title | Fire |
 | The lights | ← warm white, ↑ icy blue, → rainbow |
 | The cat | Wait. When it says **NOW!**, press fire |
-| The ornaments | ← red, ↑ gold, → blue, ↓ a bit of everything |
+| The ornaments (6 rows) | ← baubles, ↑ candy canes, → bells, ↓ snowflakes, fire: gingerbread |
 | The star | Push ↑ when the star is right above the tree |
+| The presents | ← red & gold, ↑ stripes, → blue & silver, ↓ mixed; then fire = a box for Mochi |
 
 ## How it is made
 

@@ -1,7 +1,8 @@
 /* Trim the Tree -- an interactive Christmas cartoon for the Atari 8-bit (64K, 800XL/130XE).
  *
- * Scenes: title, the lights (choice), the cat (timing), the ornaments (choice),
- * the star (timing), the finale. Every scene draws on one base picture with patches.
+ * Scenes: title, the lights (choice), the cat (timing), the ornaments (a choice per row),
+ * the star (timing), the presents (choices), the finale.
+ * Every scene draws on one base picture with patches and drawn shapes.
  */
 #include <string.h>
 #include <peekpoke.h>
@@ -22,10 +23,11 @@ extern unsigned char pf0[LINES], pf1[LINES], pf2[LINES], line_of_bulb[LINES];
 
 /* assets.s */
 extern const unsigned char base_screen[], base_pf0[], base_pf1[], base_pf2[];
-extern const unsigned char bulbs[], bulbs_count, orns[], orns_count;
+extern const unsigned char bulbs[], bulbs_count;
+extern const unsigned char orn_spots[], orn_count, row_tops[], shapes[], presents[], presents_count;
 extern const unsigned char *star_patch;
 extern const unsigned char star_patch_len, star_top, star_bottom;
-extern const unsigned char orn_shade[], orn_row[], sprite_data[];
+extern const unsigned char sprite_data[];
 
 /* hardware */
 #define HPOSP0 0xD000
@@ -103,8 +105,8 @@ unsigned char spr_x[2];
 void __fastcall__ checkpoint(unsigned char n) { POKE(0x6F0, n); }
 static unsigned char stick(void) { return auto_stick; }
 static unsigned char fire(void) { return auto_fire; }
-#define SCRIPT_LIGHTS 7     /* > rainbow */
-#define SCRIPT_ORNS 13      /* v mixed */
+/* lights: > rainbow; rows: < ^ > v fire <; wrapping: v mixed; Mochi's box: fire (yes) */
+static const unsigned char script[] = {7, 11, 14, 7, 13, 0, 11, 13, 0};
 #define CHECK(n) checkpoint(n)
 #else
 #define CHECK(n)
@@ -214,7 +216,7 @@ static void pm_init(void) {
 
 /* ------------------------------------------------------------------ choices */
 
-static unsigned char lights_choice, orn_choice, cat_saved, star_tries;
+static unsigned char lights_choice, cat_saved, star_tries, wrap_choice, mochi_box;
 
 /* wait for a direction or fire; returns the STICK value (fire = 0) */
 static unsigned char choose(void) {
@@ -222,7 +224,7 @@ static unsigned char choose(void) {
 #ifdef AUTOPLAY
     static unsigned char n;
     wait(30);
-    return n++ == 0 ? SCRIPT_LIGHTS : SCRIPT_ORNS;
+    return script[n++];
 #endif
     wait_release();
     for (;;) {
@@ -251,26 +253,52 @@ static void string_lights(void) {
     }
 }
 
-static const unsigned char orn_hues[4] = {0x40, 0x10, 0x80, 0x50};
+/* plot one pixel (colour role 0..3) */
+static void plot(unsigned char x, unsigned char y, unsigned char v) {
+    unsigned char *p = SCREEN + y * 40 + (x >> 2);
+    unsigned char sh = (3 - (x & 3)) << 1;
+    *p = (*p & ~(3 << sh)) | (v << sh);
+}
 
-static void color_ornaments(void) {
-    unsigned char y, s, hue;
-    for (y = 0; y < TREE_LINES; ++y) {
-        s = orn_shade[y];
-        if (s == 0xFF) continue;
-        hue = orn_choice < 3 ? orn_hues[orn_choice] : orn_hues[orn_row[y] & 3];
-        pf2[y] = hue | (s << 1);
+static void box(unsigned char x0, unsigned char y0, unsigned char w, unsigned char h, unsigned char v) {
+    unsigned char x, y;
+    for (y = y0; y < y0 + h; ++y)
+        for (x = x0; x < x0 + w; ++x) plot(x, y, v);
+}
+
+/* the 5 ornament kinds: shapes (from assets) and the colours of their 7 lines */
+enum { BAUBLE, CANE, BELL, FLAKE, COOKIE };
+static const unsigned char bauble_hue[6] = {0x30, 0x10, 0x80, 0x50, 0xC0, 0x00};
+static const unsigned char bauble_lum[7] = {10, 14, 14, 12, 10, 8, 4};
+static const unsigned char kind_cols[5][7] = {
+    {0, 0, 0, 0, 0, 0, 0},                          /* bauble: hue by row + bauble_lum */
+    {0x0E, 0x34, 0x0E, 0x34, 0x0E, 0x34, 0x0E},     /* candy cane stripes */
+    {0x1C, 0x1E, 0x1C, 0x1A, 0x18, 0x16, 0x1C},     /* gold bell */
+    {0x0E, 0x9E, 0x0E, 0x9C, 0x0E, 0x9E, 0x0E},     /* snowflake */
+    {0x26, 0x24, 0x26, 0x24, 0x26, 0x24, 0x22}};    /* gingerbread */
+
+static void draw_shape(unsigned char x, unsigned char y, unsigned char kind) {
+    const unsigned char *rows = shapes + kind * 7;
+    unsigned char dy, dx, bits;
+    for (dy = 0; dy < 7; ++dy) {
+        bits = rows[dy];
+        for (dx = 0; dx < 5; ++dx)
+            if (bits & (0x10 >> dx)) plot(x - 2 + dx, y + dy, 3);
     }
 }
 
-static void hang_ornaments(void) {
-    unsigned char i;
-    color_ornaments();
-    for (i = 0; i < orns_count; ++i) {
-        if (!cat_saved && (i % 3) == 1) continue;  /* the cat broke these */
-        apply_item(orns, i);
+static void hang_row(unsigned char row, unsigned char kind) {
+    unsigned char i, top = row_tops[row];
+    const unsigned char *sp;
+    for (i = 0; i < 7; ++i)
+        pf2[top + i] = kind == BAUBLE ? bauble_hue[row] | bauble_lum[i] : kind_cols[kind][i];
+    for (i = 0; i < orn_count; ++i) {
+        sp = orn_spots + i * 3;
+        if (sp[2] != row) continue;
+        if (!cat_saved && (i % 3) == 1) continue;   /* the cat broke these */
+        draw_shape(sp[0], sp[1], kind);
         beep(20 + i, 6);
-        wait(8);
+        wait(6);
     }
 }
 
@@ -350,15 +378,76 @@ static void scene_cat(void) {
     wait(60);
 }
 
+static const char *const row_names[6] = {"ROW 1 OF 6", "ROW 2 OF 6", "ROW 3 OF 6",
+                                         "ROW 4 OF 6", "ROW 5 OF 6", "LAST ROW!"};
+
 static void scene_ornaments(void) {
-    unsigned char s;
-    say("NOW THE ORNAMENTS. WHICH ONES?", "<RED  ^GOLD  >BLUE  vA BIT OF EVERYTHING");
-    s = choose();
-    orn_choice = (s == 11) ? 0 : (s == 14) ? 1 : (s == 7) ? 2 : (s == 13) ? 3 : 0;
-    say("ONE BY ONE...", "");
-    hang_ornaments();
+    unsigned char row, s, kind;
+    for (row = 0; row < 6; ++row) {
+        say(row == 0 ? (const char *)"NOW THE ORNAMENTS, ROW BY ROW. ROW 1:" : row_names[row],
+            "<BALLS ^CANES >BELLS vFLAKES FIRE:GINGER");
+        s = choose();
+        kind = (s == 11) ? BAUBLE : (s == 14) ? CANE : (s == 7) ? BELL : (s == 13) ? FLAKE : COOKIE;
+        hang_row(row, kind);
+    }
+    say(cat_saved ? "WHAT A TREE." : "A FEW GAPS WHERE MOCHI STRUCK.", "");
     wait(40);
     CHECK(5);
+}
+
+/* presents: wrapping paper is the colour of the floor lines' third colour */
+static void wrap_lines(void) {
+    unsigned char y, c;
+    for (y = TREE_LINES; y < LINES; ++y) {
+        switch (wrap_choice) {
+        case 0: c = (y & 7) == 4 ? 0x1C : 0x34; break;                  /* red, gold ribbon */
+        case 1: c = (y & 2) ? 0xC6 : 0x34; break;                       /* green/red stripes */
+        case 2: c = (y & 7) == 4 ? 0x0E : 0x86; break;                  /* blue, silver ribbon */
+        default: c = ((y >> 2) & 3) == 0 ? 0x34 : ((y >> 2) & 3) == 1 ? 0xC6
+                    : ((y >> 2) & 3) == 2 ? 0x86 : 0x1C;               /* a bit of everything */
+        }
+        pf2[y] = c;
+    }
+}
+
+static void draw_present(const unsigned char *p) {
+    unsigned char cx = p[0] + p[2] / 2;
+    box(p[0], p[1], p[2], p[3], 3);
+    box(cx, p[1], 1, p[3], 0);                 /* ribbon */
+    plot(cx - 2, p[1] - 1, 3);                 /* bow */
+    plot(cx - 1, p[1] - 2, 3);
+    plot(cx + 1, p[1] - 2, 3);
+    plot(cx + 2, p[1] - 1, 3);
+}
+
+static void scene_presents(void) {
+    unsigned char s, i;
+    say("PRESENTS! HOW SHOULD THEY BE WRAPPED?", "<RED+GOLD ^STRIPES >BLUE+SILVER vMIXED");
+    s = choose();
+    wrap_choice = (s == 11) ? 0 : (s == 14) ? 1 : (s == 7) ? 2 : 3;
+    wrap_lines();
+    for (i = 0; i < presents_count; ++i) {
+        draw_present(presents + i * 4);
+        beep(40 - i * 6, 10);
+        wait(20);
+    }
+    say("AND A BOX FOR MOCHI TOO?", "FIRE: YES      ANY DIRECTION: NO");
+    s = choose();
+    mochi_box = (s == 0);
+    if (mochi_box) {
+        /* the box is sprite pair 0 (in front); Mochi moves to pair 1, behind it, and hops in */
+        const unsigned char *p = presents + presents_count * 4;
+        POKE(PCOLR0, 0x16); POKE(PCOLR0 + 1, 0x16);    /* cardboard */
+        POKE(PCOLR0 + 2, 0x2A); POKE(PCOLR0 + 3, 0x2A); /* Mochi */
+        sprite_show(0, 7, p[0], p[1]);
+        for (i = 0; i < 16; ++i) { sprite_show(1, 4, p[0], p[1] - 16 + i); wait(2); }
+        beep(30, 10);
+        say("AN EMPTY BOX. MOCHI'S FAVOURITE PRESENT.", "");
+    } else {
+        say("JUST FOR PEOPLE, THEN.", "");
+    }
+    wait(60);
+    CHECK(8);
 }
 
 static const signed char wob[32] = {0,3,6,8,10,11,12,12,12,11,10,8,6,3,0,-3,-6,-8,-10,-11,-12,-12,-12,-11,-10,-8,-6,-3,0,0,0,0};
@@ -410,20 +499,26 @@ static void scene_finale(void) {
     say("THE TREE IS DONE. LAMP OFF...", "");
     wait(60);
     for (y = 0; y < TREE_LINES; ++y) pf0[y] = (pf0[y] & 0xF0) | ((pf0[y] & 0x0F) > 4 ? (pf0[y] & 0x0F) - 2 : pf0[y] & 0x0F);
-    sprite_show(0, 5, 100, 140);
+    if (mochi_box) {
+        const unsigned char *p = presents + presents_count * 4;
+        sprite_show(1, 5, p[0], p[1] - 10);   /* asleep in the box */
+    } else sprite_show(0, 5, 100, 140);
     music_on = 1;
     say(cat_saved ? "EVERY ORNAMENT SHINES. MOCHI SNORES." : "A FEW GAPS, BUT PERFECT. MOCHI SNORES.",
         "   MERRY CHRISTMAS!   (FIRE: AGAIN)");
     wait(90);
 #ifdef AUTOPLAY
-    CHECK(8);
     CHECK(9);
+    CHECK(10);
 #else
     wait_release();
     while (!fire()) {}
 #endif
     music_on = 0;
     sprite_hide(0);
+    sprite_hide(1);
+    POKE(PCOLR0, 0x2A); POKE(PCOLR0 + 1, 0x2A);
+    POKE(PCOLR0 + 2, 0x1E); POKE(PCOLR0 + 3, 0x1E);
 }
 
 int main(void) {
@@ -437,6 +532,7 @@ int main(void) {
         scene_cat();
         scene_ornaments();
         scene_star();
+        scene_presents();
         scene_finale();
         sprite_hide(0);
         sprite_hide(1);

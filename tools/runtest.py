@@ -2,7 +2,7 @@
 """Play the AUTOPLAY build in atari800 with no window, save the machine state at every
 checkpoint(), and draw each state to build/test/checkpoint-N.png.
 
-Usage: tools/runtest.py [count]   (default 9 checkpoints)
+Usage: tools/runtest.py [count]   (default 10 checkpoints)
 """
 import gzip
 import os
@@ -94,7 +94,7 @@ def draw(ram: bytes, lab) -> Image.Image:
     img = atari.render(pix, cols)
     # sprites: two pairs, 16 lines, players at $A400 + 0x100 * n, picture line 0 = player byte 32
     sx = ram[lab["_spr_x"]:lab["_spr_x"] + 2]
-    for pair in range(2):
+    for pair in (1, 0):  # hardware priority: player 0 is in front, so draw pair 1 first
         if sx[pair] == 255:
             continue
         colr = atari.PAL[ram[704 + pair * 2] >> 1].astype(np.uint8)
@@ -128,7 +128,7 @@ def draw(ram: bytes, lab) -> Image.Image:
 
 
 def main():
-    count = int(sys.argv[1]) if len(sys.argv) > 1 else 9
+    count = int(sys.argv[1]) if len(sys.argv) > 1 else 10
     lab = run(count)
     states = sorted(OUT.glob("state-*.a8s"), key=lambda p: int(p.stem.split("-")[1]))
     for st in states:

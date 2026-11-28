@@ -72,9 +72,10 @@ def main():
     out.mkdir(exist_ok=True)
     rgb_img, mask = paint.paint_base()
     rgb = paint.to_atari(rgb_img)
-    # tree lines: role-based; floor lines: free chooser on the whole picture, then keep only floor rows
-    pix, pf0, pf1, pf2 = np.zeros((AH, AW), np.uint8), np.zeros(AH, np.uint8), np.zeros(AH, np.uint8), np.zeros(AH, np.uint8)
-    free_pix, free_cols, _ = atari.convert(rgb)
+    pix, pf0, pf1, pf2 = (np.zeros((AH, AW), np.uint8), np.zeros(AH, np.uint8),
+                          np.zeros(AH, np.uint8), np.zeros(AH, np.uint8))
+    # floor lines: 2 free colours per line; the third (role 3) is kept for the presents
+    free_pix, free_cols, _ = atari.convert(rgb, k=2)
     m = np.asarray(Image.fromarray(mask.astype(np.uint8) * 255).resize((AW, AH), Image.BOX)) > 100
     rgbf = rgb.astype(float)
     for y in range(AH):
@@ -95,37 +96,21 @@ def main():
             else:
                 pf0[y] = hue_lum(12, 3)
             pf1[y] = hue_lum(0, 1)   # unlit bulbs: very dark grey
-            pf2[y] = hue_lum(4, 4)   # ornaments: replaced by the player's choice
+            pf2[y] = hue_lum(3, 4)   # ornaments: set by the player's choices
         else:
             pix[y] = free_pix[y]
-            pf0[y], pf1[y], pf2[y] = [atari.color_byte(c) for c in free_cols[y]]
-
+            pf0[y], pf1[y] = [atari.color_byte(c) for c in free_cols[y][:2]]
+            pf2[y] = hue_lum(3, 4)   # presents: set by the player's choice
     base = pix.copy()
-    # lights: each bulb is 1 pixel wide, 2 lines tall, colour role 2
-    lit = base.copy()
-    light_order = []
-    for (x, y) in paint.light_spots():
-        if y + 1 >= TREE_LINES.stop:
-            continue
-        set_px(lit, x, y, 2)
-        set_px(lit, x, y + 1, 2)
-        light_order.append((x, y))
-    # one patch per bulb, in stringing order
+
+    # lights: each bulb is 1 pixel wide, 2 lines tall, colour role 2; one patch per bulb, in stringing order
+    light_order = [(x, y) for (x, y) in paint.light_spots() if y + 1 < TREE_LINES.stop]
     bulbs = []
     for (x, y) in light_order:
         one = base.copy()
         set_px(one, x, y, 2)
         set_px(one, x, y + 1, 2)
         bulbs.append(patch_entries(base, one))
-    # ornaments: role 3
-    orn = []
-    for (x, y, _r) in paint.ornament_spots():
-        one = base.copy()
-        for dy, r in enumerate(paint.ORNAMENT):
-            for dx, ch in enumerate(r):
-                if ch == "X":
-                    set_px(one, x - 2 + dx, y - 2 + dy, 3)
-        orn.append(patch_entries(base, one))
     # star topper: role 3 on the top lines
     star = base.copy()
     sx, sy = paint.topper_spot()
@@ -135,73 +120,80 @@ def main():
                 set_px(star, sx + dx, sy + dy, 3)
     star_patch = patch_entries(base, star)
     star_lines = (sy, sy + len(paint.STAR))
-    orn_lines = sorted({y - 2 + dy for (_, y, _r) in paint.ornament_spots() for dy in range(len(paint.ORNAMENT))})
-    # per line: ornament shade (luminance 0..7, $FF = no ornament) and ornament row (for mixed colours)
-    orn_shade = [0xFF] * AH
-    orn_row = [0] * AH
-    for (_, y, r) in paint.ornament_spots():
-        for dy, lum in enumerate([5, 7, 7, 6, 5, 4, 2]):
-            if orn_shade[y - 2 + dy] == 0xFF:
-                orn_shade[y - 2 + dy] = lum
-                orn_row[y - 2 + dy] = r
 
-    # ---- preview of the finished tree (rainbow lights, red ornaments, star)
+    spots = paint.ornament_spots()
+    row_tops = [min(y for (_, y, r) in spots if r == i) for i in range(len(paint.ORN_ROWS))]
+    shapes = []
+    for name in paint.SHAPE_ORDER:
+        shapes += [sum(1 << (4 - i) for i, c in enumerate(r) if c == "X") for r in paint.SHAPES[name]]
+
+    # ---- preview: rainbow lights, one row of each kind, presents, star
     full = base.copy()
     for (x, y) in light_order:
         set_px(full, x, y, 2)
         set_px(full, x, y + 1, 2)
-    for (x, y, _r) in paint.ornament_spots():
-        for dy, r in enumerate(paint.ORNAMENT):
-            for dx, ch in enumerate(r):
+    for (x, y, r) in spots:
+        shape = paint.SHAPES[paint.SHAPE_ORDER[r % 5]]
+        for dy, line in enumerate(shape):
+            for dx, ch in enumerate(line):
                 if ch == "X":
-                    set_px(full, x - 2 + dx, y - 2 + dy, 3)
+                    set_px(full, x - 2 + dx, y + dy, 3)
+    for (x0, y0, w, h) in paint.PRESENTS:
+        full[y0:y0 + h, x0:x0 + w] = 3
+        full[y0:y0 + h, x0 + w // 2] = 0
     full = np.where(star == 3, 3, full)
-    cols = np.stack([pf0, pf1, pf2], 1).astype(int) >> 1
-    prev_cols = cols.copy()
+    prev_cols = np.stack([pf0, pf1, pf2], 1).astype(int) >> 1
+    looks = {0: [0x34, 0x3E, 0x3C, 0x3A, 0x38, 0x36, 0x32], 1: [0x0E, 0x34, 0x0E, 0x34, 0x0E, 0x34, 0x0E],
+             2: [0x1C, 0x1E, 0x1C, 0x1A, 0x18, 0x16, 0x1C], 3: [0x0E, 0x9E, 0x0E, 0x9C, 0x0E, 0x9E, 0x0E],
+             4: [0x26, 0x24, 0x26, 0x24, 0x26, 0x24, 0x22]}
     for y in TREE_LINES:
         prev_cols[y, 1] = (((y // 3) % 15 + 1) << 3) | 6
-        prev_cols[y, 2] = (4 << 3) | 5
+    for i, top in enumerate(row_tops):
+        for dy in range(7):
+            prev_cols[top + dy, 2] = looks[i % 5][dy] >> 1
     for y in range(*star_lines):
         prev_cols[y, 2] = (1 << 3) | 7
-    Image.fromarray(atari.render(base, cols)).resize((640, 352), Image.NEAREST).save(out / "main_bare.png")
+    for y in range(TREE_LINES.stop, AH):
+        prev_cols[y, 2] = (0x1C if y % 8 == 4 else 0x34) >> 1
+    Image.fromarray(atari.render(base, np.stack([pf0, pf1, pf2], 1).astype(int) >> 1)).resize(
+        (640, 352), Image.NEAREST).save(out / "main_bare.png")
     Image.fromarray(atari.render(full, prev_cols)).resize((640, 352), Image.NEAREST).save(out / "main_full.png")
     rgb_img.save(out / "main_paint.png")
 
     # ---- assembly output
+    flat_spots = [v for (x, y, r) in spots for v in (x, y, r)]
+    flat_presents = [v for p in paint.PRESENTS for v in p] + list(paint.MOCHI_BOX)
     parts = [
         "; generated by tools/build_assets.py -- do not edit",
-        '.export _base_screen, _base_pf0, _base_pf1, _base_pf2',
-        '.export _bulbs, _bulbs_count, _orns, _orns_count, _star_patch, _star_patch_len',
-        '.export _star_top, _star_bottom, _orn_lines, _orn_lines_count',
-        '.export _sprite_data, _sprite_frames, _orn_shade, _orn_row',
+        ".export _base_screen, _base_pf0, _base_pf1, _base_pf2",
+        ".export _bulbs, _bulbs_count, _star_patch, _star_patch_len, _star_top, _star_bottom",
+        ".export _orn_spots, _orn_count, _row_tops, _shapes, _presents, _presents_count",
+        ".export _sprite_data, _sprite_frames",
         '.segment "RODATA"',
         asm_bytes("_base_screen", atari.to_bytes(base), 40),
         asm_bytes("_base_pf0", pf0.tolist()),
         asm_bytes("_base_pf1", pf1.tolist()),
         asm_bytes("_base_pf2", pf2.tolist()),
     ]
-    # bulbs and ornaments: tables of pointers + counts (each bulb/ornament is its own small patch)
-    for name, group in (("bulb", bulbs), ("orn", orn)):
-        for i, e in enumerate(group):
-            parts.append(asm_patch(f"{name}{i}", e))
-        parts.append(f"_{name}s:")
-        for i, e in enumerate(group):
-            parts.append(f"    .word {name}{i}")
-            parts.append(f"    .byte {len(e)}")
-        parts.append(f"_{name}s_count: .byte {len(group)}")
+    for i, e in enumerate(bulbs):
+        parts.append(asm_patch(f"bulb{i}", e))
+    parts.append("_bulbs:")
+    for i, e in enumerate(bulbs):
+        parts.append(f"    .word bulb{i}\n    .byte {len(e)}")
+    parts.append(f"_bulbs_count: .byte {len(bulbs)}")
     parts.append(asm_patch("_star_patch_data", star_patch))
     parts.append(f"_star_patch: .word _star_patch_data\n_star_patch_len: .byte {len(star_patch)}")
     parts.append(f"_star_top: .byte {star_lines[0]}\n_star_bottom: .byte {star_lines[1]}")
-    parts.append(asm_bytes("_orn_lines", orn_lines) + f"\n_orn_lines_count: .byte {len(orn_lines)}")
-    parts.append(asm_bytes("_orn_shade", orn_shade))
-    parts.append(asm_bytes("_orn_row", orn_row))
+    parts.append(asm_bytes("_orn_spots", flat_spots, 12) + f"\n_orn_count: .byte {len(spots)}")
+    parts.append(asm_bytes("_row_tops", row_tops))
+    parts.append(asm_bytes("_shapes", shapes, 7))
+    parts.append(asm_bytes("_presents", flat_presents, 4) + f"\n_presents_count: .byte {len(paint.PRESENTS)}")
     sp, frames = sprites.build()
     parts.append(asm_bytes("_sprite_data", sp))
     parts.append(f"_sprite_frames: .byte {frames}")
     (ROOT / "src" / "assets.s").write_text("\n".join(parts) + "\n")
     print(f"base {len(atari.to_bytes(base))} B, bulbs {len(bulbs)} ({sum(map(len, bulbs))} entries), "
-          f"ornaments {len(orn)} ({sum(map(len, orn))} entries), star {len(star_patch)} entries, "
-          f"sprite frames {frames}")
+          f"ornaments {len(spots)} in {len(row_tops)} rows, star {len(star_patch)} entries, sprite frames {frames}")
 
 
 if __name__ == "__main__":

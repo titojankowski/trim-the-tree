@@ -63,19 +63,19 @@ def oklab(rgb) -> np.ndarray:
 PAL_LAB = oklab(PAL)
 
 
-def _choose(lab_px: np.ndarray, weights: np.ndarray, keep=None) -> list:
+def _choose(lab_px: np.ndarray, weights: np.ndarray, keep=None, k: int = 3) -> list:
     """Pick 3 palette colors (besides black) that best cover these pixels."""
     D = ((lab_px[:, None, :] - PAL_LAB[None]) ** 2).sum(-1)  # pixels x 128
     base = D[:, 0].copy()  # black is always available
     chosen = []
-    for _ in range(3):  # greedy
+    for _ in range(k):  # greedy
         cost = (np.minimum(base[:, None], D) * weights[:, None]).sum(0)
         cost[[0] + chosen] = np.inf
         best = int(cost.argmin())
         chosen.append(best)
         base = np.minimum(base, D[:, best])
     for _ in range(2):  # improve: try every color in every slot
-        for slot in range(3):
+        for slot in range(k):
             others = [c for i, c in enumerate(chosen) if i != slot]
             b = np.minimum(D[:, 0], D[:, others].min(1))
             cost = (np.minimum(b[:, None], D) * weights[:, None]).sum(0)
@@ -87,7 +87,7 @@ def _choose(lab_px: np.ndarray, weights: np.ndarray, keep=None) -> list:
     return chosen
 
 
-def convert(img: np.ndarray, fixed=None, dither: float = 1.0):
+def convert(img: np.ndarray, fixed=None, dither: float = 1.0, k: int = 3):
     """img: H x W x 3 uint8 (160 x 192 logical pixels).
 
     fixed: optional {line: [c1, c2, c3]} palette indices to force on some lines.
@@ -105,8 +105,8 @@ def convert(img: np.ndarray, fixed=None, dither: float = 1.0):
             rows = [r for r in (y - 1, y, y + 1) if 0 <= r < H]
             px = np.vstack([lab[r] for r in rows])
             w = np.concatenate([np.full(W, 1.0 if r == y else 0.35) for r in rows])
-            choice = _choose(px, w, prev)
-            if prev is not None:  # same color -> same register as the line above
+            choice = _choose(px, w, prev, k)
+            if prev is not None and k == 3:  # same color -> same register as the line above
                 ordered = [None, None, None]
                 rest = []
                 for c in choice:
@@ -115,9 +115,10 @@ def convert(img: np.ndarray, fixed=None, dither: float = 1.0):
                     else:
                         rest.append(c)
                 choice = [o if o is not None else rest.pop(0) for o in ordered]
-        cols[y] = choice
         prev = choice
         line_pal = PAL_LAB[[0] + choice]
+        choice = list(choice) + [0] * (3 - len(choice))
+        cols[y] = choice
         row = lab[y]
         d = ((row[:, None, :] - line_pal[None]) ** 2).sum(-1)
         nearest = np.argsort(d, 1)[:, :2]
