@@ -87,6 +87,8 @@ def main():
                 target = tree[lum >= np.percentile(lum, 85)].mean(0)
                 d = ((atari.PAL_LAB - atari.oklab(target[None])[0]) ** 2).sum(1)
                 d[:16] += 0.02  # not grey
+                # the tree stays true green (hue 12); only the brightness follows the painting
+                d[np.arange(128) // 8 != 12] = 9
                 g = int(d.argmin())
                 gl = atari.PAL[g] @ [0.3, 0.59, 0.11]
                 t = np.clip((row @ [0.3, 0.59, 0.11]) / max(gl, 1), 0, 1.5)

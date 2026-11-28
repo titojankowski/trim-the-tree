@@ -11,22 +11,24 @@ W, H = 160, 192
 
 
 def ntsc_palette() -> np.ndarray:
-    """128 RGB colors (index = Atari color byte >> 1), close to atari800's default NTSC palette."""
+    """128 RGB colours (index = Atari colour byte >> 1), from the A8E/jsA8E emulator's palette formula
+    (js/render/palette.js). An earlier home-made formula put the hues in the wrong places."""
+    angle = [0.0, 163.0, 150.0, 109.0, 42.0, 17.0, -3.0, -14.0, -26.0, -53.0, -80.0,
+             -107.0, -134.0, -161.0, -188.0, -197.0]
     pal = np.zeros((16, 8, 3))
     for hue in range(16):
-        for lum in range(8):
-            y = 0.06 + lum / 7 * 0.92
+        for l8 in range(8):
+            lum = l8 * 2
             if hue == 0:
-                i = q = 0.0
+                ds, dy = 0.0, lum / 15.0
             else:
-                angle = np.radians(-58 + (hue - 1) * 25.7)
-                sat = 0.19
-                i, q = sat * np.cos(angle), sat * np.sin(angle)
-            r = y + 0.956 * i + 0.621 * q
-            g = y - 0.272 * i - 0.647 * q
-            b = y - 1.106 * i + 1.703 * q
-            pal[hue, lum] = np.clip([r, g, b], 0, 1)
-    return (pal.reshape(128, 3) * 255).round()
+                ds, dy = 0.5, (lum + 0.9) / 15.9
+            a = np.radians(angle[hue])
+            r = dy + ds * np.sin(a)
+            g = dy - 27 / 53 * ds * np.sin(a) - 10 / 53 * ds * np.cos(a)
+            b = dy + ds * np.cos(a)
+            pal[hue, l8] = np.clip(np.array([r, g, b]) * 256, 0, 255)
+    return np.floor(pal.reshape(128, 3))
 
 
 PAL = ntsc_palette()
