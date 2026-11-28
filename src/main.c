@@ -311,10 +311,38 @@ static void place_star(void) {
 
 /* ------------------------------------------------------------------ scenes */
 
+/* big title: the OS font, each glyph row drawn on 2 lines, colour role 3 with a gold-to-red ramp */
+#define TITLE_TOP 2
+static void draw_title(const char *t) {
+    unsigned char x = (160 - strlen(t) * 8) / 2, row, bit, bits, c, y;
+    const unsigned char *font = (const unsigned char *)(PEEK(0x2F4) << 8);
+    static const unsigned char ramp[16] = {0x1E,0x1E,0x1C,0x1C,0x2C,0x2C,0x2A,0x2A,
+                                           0x38,0x38,0x36,0x36,0x34,0x34,0x32,0x32};
+    for (y = 0; y < 16; ++y) pf2[TITLE_TOP + y] = ramp[y];
+    while ((c = *t++) != 0) {
+        c = c < 96 ? c - 32 : c;
+        for (row = 0; row < 8; ++row) {
+            bits = font[c * 8 + row];
+            for (bit = 0; bit < 8; ++bit)
+                if (bits & (0x80 >> bit)) {
+                    plot(x + bit, TITLE_TOP + row * 2, 3);
+                    plot(x + bit, TITLE_TOP + row * 2 + 1, 3);
+                }
+        }
+        x += 8;
+    }
+}
+
+static void erase_title(void) {
+    memcpy(SCREEN, base_screen, 40 * (TITLE_TOP + 16));
+    memcpy(pf2, base_pf2, TITLE_TOP + 16);
+}
+
 static void scene_title(void) {
     reset_picture();
+    draw_title("TRIM THE TREE");
     music_on = 1;
-    say("         T R I M   T H E   T R E E", "     A CHRISTMAS CARTOON  * PRESS FIRE");
+    say("     AN INTERACTIVE CHRISTMAS CARTOON", "              PRESS FIRE");
 #ifdef AUTOPLAY
     wait(60); CHECK(1);
 #else
@@ -322,6 +350,7 @@ static void scene_title(void) {
     while (!fire()) {}
 #endif
     music_on = 0;
+    erase_title();
 }
 
 static void scene_lights(void) {
@@ -498,7 +527,21 @@ static void scene_finale(void) {
     unsigned char y;
     say("THE TREE IS DONE. LAMP OFF...", "");
     wait(60);
-    for (y = 0; y < TREE_LINES; ++y) pf0[y] = (pf0[y] & 0xF0) | ((pf0[y] & 0x0F) > 4 ? (pf0[y] & 0x0F) - 2 : pf0[y] & 0x0F);
+    {   /* lamp off: the room fades, the lights and ornaments keep glowing */
+        unsigned char step, l;
+        for (step = 0; step < 3; ++step) {
+            for (y = 0; y < LINES; ++y) {
+                l = pf0[y] & 0x0F;
+                pf0[y] = (pf0[y] & 0xF0) | (l > 2 ? l - 2 : 0);
+                if (y >= TREE_LINES) {   /* floor: both colours, and the presents a little */
+                    l = pf1[y] & 0x0F;
+                    pf1[y] = (pf1[y] & 0xF0) | (l > 2 ? l - 2 : 0);
+                    if (step == 0) { l = pf2[y] & 0x0F; pf2[y] = (pf2[y] & 0xF0) | (l > 2 ? l - 2 : 0); }
+                }
+            }
+            wait(12);
+        }
+    }
     if (mochi_box) {
         const unsigned char *p = presents + presents_count * 4;
         sprite_show(1, 5, p[0], p[1] - 10);   /* asleep in the box */
