@@ -5,6 +5,8 @@ It is Christmas Eve. Decorate the tree before midnight: pick the lights, save th
 Mochi the cat, choose the ornaments row by row, put the star on top, and wrap the presents (maybe one
 for Mochi too). Your choices change the tree you get.
 
+![The finished tree, with Mochi asleep in a box](media/finale.png)
+
 ## Play
 
 Load `trimtree.xex` in an emulator (Altirra, atari800) or on real hardware (SIO2SD, FujiNet, etc.).
@@ -18,6 +20,12 @@ Use joystick 1:
 | The ornaments (6 rows) | ← baubles, ↑ candy canes, → bells, ↓ snowflakes, fire: gingerbread |
 | The star | Push ↑ when the star is right above the tree |
 | The presents | ← red & gold, ↑ stripes, → blue & silver, ↓ mixed; then fire = a box for Mochi |
+
+| | |
+|---|---|
+| ![Mochi spots the ornament box](media/cat.png) | ![Ornaments, row by row](media/ornaments.png) |
+
+Pictures are frames from the test build, saved from the atari800 emulator.
 
 ## How it is made
 
